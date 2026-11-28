@@ -6,7 +6,6 @@ from datetime import datetime, date
 st.set_page_config(page_title="恒指 EAS", page_icon="📈")
 st.title("恒指 EAS 計算")
 
-# 俾你揀日期，預設今日，但可以揀返 27/11
 target_date = st.date_input("揀返要計嗰日", value=date.today())
 
 keep_times = []
@@ -23,7 +22,6 @@ for h in range(13, 16):
 
 if st.button("計 EAS", use_container_width=True):
     with st.spinner("攞緊數據..."):
-        # 要攞多幾日，先搵到 27/11 嗰日
         df = yf.download("^HSI", period="5d", interval="5m", progress=False, auto_adjust=True)
         df_daily = yf.download("^HSI", period="5d", interval="1d", progress=False, auto_adjust=True)
         if isinstance(df.columns, pd.MultiIndex):
@@ -32,13 +30,13 @@ if st.button("計 EAS", use_container_width=True):
             df_daily.columns = df_daily.columns.get_level_values(0)
 
         df.index = df.index.tz_convert("Asia/Hong_Kong")
-        df_daily.index = df_daily.index.tz_convert("Asia/Hong_Kong")
+        # 日線係 tz-naive，要用 tz_localize，唔好用 tz_convert
+        df_daily.index = pd.to_datetime(df_daily.index).tz_localize("Asia/Hong_Kong")
 
         today = df[df.index.date == target_date]
         today = today[today.index.strftime("%H:%M").isin(keep_times)]
         prices = today["Close"].dropna()
 
-        # 搵返嗰日嘅收市價做 16:10
         daily_row = df_daily[df_daily.index.date == target_date]
         if len(daily_row) == 0:
             st.error(f"{target_date} 冇市 / 冇數據，試下揀返交易日")
