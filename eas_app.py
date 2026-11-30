@@ -31,8 +31,15 @@ if st.button("計 EAS", use_container_width=True):
         if isinstance(df_daily.columns, pd.MultiIndex):
             df_daily.columns = df_daily.columns.get_level_values(0)
 
-        df.index = df.index.tz_convert("Asia/Hong_Kong")
-        df_daily.index = df_daily.index.tz_convert("Asia/Hong_Kong")
+        if df.index.tz is None:
+            df.index = df.index.tz_localize("Asia/Hong_Kong")
+        else:
+            df.index = df.index.tz_convert("Asia/Hong_Kong")
+
+        if df_daily.index.tz is None:
+            df_daily.index = df_daily.index.tz_localize("Asia/Hong_Kong")
+        else:
+            df_daily.index = df_daily.index.tz_convert("Asia/Hong_Kong")
 
         # Yahoo 標籤係開市時間，要 +5分鐘先等於嗰一刻嘅價
         df.index = df.index + pd.Timedelta(minutes=5)
