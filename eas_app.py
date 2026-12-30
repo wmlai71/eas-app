@@ -6,7 +6,6 @@ from datetime import date
 st.set_page_config(page_title="恒指 EAS", page_icon="📈")
 st.title("恒指 EAS 計算")
 
-# 俾你揀日期，預設今日，但可以揀返 27/11
 target_date = st.date_input("揀返要計嗰日", value=date.today())
 
 keep_times = []
@@ -23,34 +22,23 @@ for h in range(13, 16):
 
 if st.button("計 EAS", use_container_width=True):
     with st.spinner("攞緊數據..."):
-        # 圍住你揀嗰日嚟攞，揀幾耐之前都得
         start = pd.Timestamp(target_date) - pd.Timedelta(days=7)
         end = pd.Timestamp(target_date) + pd.Timedelta(days=2)
 
         df = yf.download("^HSI", start=start, end=end, interval="5m", progress=False, auto_adjust=True)
-        df_daily = yf.download("^HSI", start=start, end=end, interval="1d", progress=False, auto_adjust=True)
 
         if df is None or len(df) == 0:
-            st.error(f"{target_date} 冇市 / 攞唔到 5分鐘數據，試下揀返交易日")
+            st.error(f"{target_date} 冇市 / 攞唔到 5分鐘數據")
             st.stop()
 
         if isinstance(df.columns, pd.MultiIndex):
             df.columns = df.columns.get_level_values(0)
-        if isinstance(df_daily.columns, pd.MultiIndex):
-            df_daily.columns = df_daily.columns.get_level_values(0)
 
         if df.index.tz is None:
             df.index = df.index.tz_localize("Asia/Hong_Kong")
         else:
             df.index = df.index.tz_convert("Asia/Hong_Kong")
 
-        if len(df_daily) > 0:
-            if df_daily.index.tz is None:
-                df_daily.index = df_daily.index.tz_localize("Asia/Hong_Kong")
-            else:
-                df_daily.index = df_daily.index.tz_convert("Asia/Hong_Kong")
-
-        # Yahoo 標籤係開市時間，要 +5分鐘先等於嗰一刻嘅價
         df.index = df.index + pd.Timedelta(minutes=5)
 
         today = df[df.index.date == target_date]
@@ -58,24 +46,35 @@ if st.button("計 EAS", use_container_width=True):
         prices = today["Close"].dropna()
 
         if len(prices) == 0:
-            st.error(f"{target_date} 冇市 / 冇數據，試下揀返交易日")
+            st.error(f"{target_date} 冇市 / 冇數據")
         else:
-            # 修咗：日線比較要用 normalize，先對得返日期
-            daily_row = pd.DataFrame()
-            if len(df_daily) > 0:
-                daily_idx = df_daily.index.tz_convert("Asia/Hong_Kong").normalize()
-                daily_row = df_daily[daily_idx.date == target_date]
+            # 改咗：唔用 download 攞日線，改用 Ticker.history 攞收市價
+            close_1610 = None
+            is_final = False
+            try:
+                tk = yf.Ticker("^HSI")
+                dh = tk.history(start=start, end=end, auto_adjust=True)
+                if len(dh) > 0:
+                    if dh.index.tz is None:
+                        dh.index = dh.index.tz_localize("Asia/Hong_Kong")
+                    else:
+                        dh.index = dh.index.tz_convert("Asia/Hong_Kong")
+                    dh_idx = dh.index.normalize()
+                    row = dh[dh_idx.date == target_date]
+                    if len(row) > 0:
+                        close_1610 = float(row["Close"].iloc[-1])
+                        is_final = True
+            except Exception as e:
+                pass
 
-            if len(daily_row) > 0:
-                close_1610 = float(daily_row["Close"].iloc[-1])
-                is_final = True
-            else:
-                # 未收市 / 搵唔到日線，唔再用假價頂
-                close_1610 = None
-                is_final = False
-                st.warning("未收市 / 搵唔到日線收市價，16:10 暫時唔計，收市後再計過")
+            # 如果自動都攞唔到，俾你人手入 16:10
+            if not is_final:
+                st.warning("自動攞唔到日線收市價，你去港交所 / 富途睇返嗰日收市價，人手入返去就得")
+                manual = st.number_input("人手輸入 16:10 收市價 (唔知就留空)", value=0.0, step=0.01)
+                if manual > 0:
+                    close_1610 = float(manual)
+                    is_final = True
 
-            # 修咗：只有真收市先加 16:10，未收市唔加假價
             if is_final:
                 idx_1610 = pd.Timestamp(target_date.strftime("%Y-%m-%d") + " 16:10:00").tz_localize("Asia/Hong_Kong")
                 prices.loc[idx_1610] = close_1610
