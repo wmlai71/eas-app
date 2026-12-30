@@ -23,8 +23,7 @@ for h in range(13, 16):
 
 if st.button("計 EAS", use_container_width=True):
     with st.spinner("攞緊數據..."):
-        # 改咗：唔再用 period="5d"，改圍住你揀嗰日嚟攞
-        # 咁揀 11月27號或者任何一日都計到
+        # 圍住你揀嗰日嚟攞，揀幾耐之前都得
         start = pd.Timestamp(target_date) - pd.Timedelta(days=7)
         end = pd.Timestamp(target_date) + pd.Timedelta(days=2)
 
@@ -58,24 +57,28 @@ if st.button("計 EAS", use_container_width=True):
         today = today[today.index.strftime("%H:%M").isin(keep_times)]
         prices = today["Close"].dropna()
 
-        # 改咗：先睇 5分鐘有冇數，唔好一冇日線就當冇市
         if len(prices) == 0:
             st.error(f"{target_date} 冇市 / 冇數據，試下揀返交易日")
         else:
-            # 搵返嗰日嘅收市價做 16:10
-            daily_row = df_daily[df_daily.index.date == target_date] if len(df_daily) > 0 else pd.DataFrame()
+            # 修咗：日線比較要用 normalize，先對得返日期
+            daily_row = pd.DataFrame()
+            if len(df_daily) > 0:
+                daily_idx = df_daily.index.tz_convert("Asia/Hong_Kong").normalize()
+                daily_row = df_daily[daily_idx.date == target_date]
 
             if len(daily_row) > 0:
                 close_1610 = float(daily_row["Close"].iloc[-1])
                 is_final = True
             else:
-                # 未收市，日線未出，暫時用最後一個 5分鐘價頂住先
-                close_1610 = float(prices.iloc[-1])
+                # 未收市 / 搵唔到日線，唔再用假價頂
+                close_1610 = None
                 is_final = False
-                st.warning("未收市，日線未出，16:10 暫時用最後一個價頂住，收市後再計過")
+                st.warning("未收市 / 搵唔到日線收市價，16:10 暫時唔計，收市後再計過")
 
-            idx_1610 = pd.Timestamp(target_date.strftime("%Y-%m-%d") + " 16:10:00").tz_localize("Asia/Hong_Kong")
-            prices.loc[idx_1610] = close_1610
+            # 修咗：只有真收市先加 16:10，未收市唔加假價
+            if is_final:
+                idx_1610 = pd.Timestamp(target_date.strftime("%Y-%m-%d") + " 16:10:00").tz_localize("Asia/Hong_Kong")
+                prices.loc[idx_1610] = close_1610
             prices = prices.sort_index()
 
             avg = prices.mean()
@@ -83,5 +86,8 @@ if st.button("計 EAS", use_container_width=True):
             if not is_final:
                 label += " (臨時，未收市)"
             st.metric(label, f"{avg:.2f}")
-            st.write(f"最高: {prices.max():.2f}  最低: {prices.min():.2f}  16:10: {close_1610:.2f}")
+            if is_final:
+                st.write(f"最高: {prices.max():.2f}  最低: {prices.min():.2f}  16:10: {close_1610:.2f}")
+            else:
+                st.write(f"最高: {prices.max():.2f}  最低: {prices.min():.2f}  16:10: 未收市")
             st.dataframe(prices, use_container_width=True)
