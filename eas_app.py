@@ -80,6 +80,7 @@ if st.button("計 EAS", use_container_width=True):
         start = pd.Timestamp(target_date) - pd.Timedelta(days=7)
         end = pd.Timestamp(target_date) + pd.Timedelta(days=2)
 
+        # 1. 攞 5分鐘數據
         df = yf.download("^HSI", start=start, end=end, interval="5m", progress=False, auto_adjust=True)
 
         if df is None or len(df) == 0:
@@ -94,6 +95,7 @@ if st.button("計 EAS", use_container_width=True):
         else:
             df.index = df.index.tz_convert("Asia/Hong_Kong")
 
+        # Yahoo 標籤係開市時間，+5分鐘先係嗰一刻嘅價
         df.index = df.index + pd.Timedelta(minutes=5)
 
         today = df[df.index.date == target_date]
@@ -104,7 +106,12 @@ if st.button("計 EAS", use_container_width=True):
             st.error(f"{target_date} 冇市 / 冇數據")
             st.stop()
 
-        # 自動搵收市價：1.人手 2.東方財富 3.Yahoo
+        # 2. 時間鎖：今日未過 16:15，一律唔當收市
+        now_hk = pd.Timestamp.now(tz="Asia/Hong_Kong")
+        is_today = (pd.Timestamp(target_date).date() == now_hk.date())
+        is_after_close = (now_hk.hour > 16) or (now_hk.hour == 16 and now_hk.minute >= 15)
+
+        # 3. 攞 16:10 收市價：1.人手 2.東方財富 3.Yahoo
         close_1610 = None
         is_final = False
         source = ""
@@ -113,6 +120,10 @@ if st.button("計 EAS", use_container_width=True):
             close_1610 = float(manual_close)
             is_final = True
             source = "人手輸入"
+        elif is_today and not is_after_close:
+            # 今日仲未收市，唔好用任何自動收市價，Yahoo嗰個臨時價都唔用
+            close_1610 = None
+            is_final = False
         else:
             auto_close = get_close_eastmoney(target_date)
             if auto_close:
@@ -127,8 +138,9 @@ if st.button("計 EAS", use_container_width=True):
                     source = "Yahoo自動"
 
         if not is_final:
-            st.warning("未收市 / 自動都搵唔到收市價，上面嗰格人手入返就得")
+            st.warning("未收市 / 自動搵唔到收市價，上面嗰格人手入返就得")
 
+        # 4. 只有真收市先加 16:10，唔加假價
         if is_final:
             idx_1610 = pd.Timestamp(target_date.strftime("%Y-%m-%d") + " 16:10:00").tz_localize("Asia/Hong_Kong")
             prices.loc[idx_1610] = close_1610
